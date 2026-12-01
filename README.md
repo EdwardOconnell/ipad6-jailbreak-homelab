@@ -237,6 +237,148 @@ ssh ipad
 
 Password logins are blocked, and only my key can log in.
 
+## 9. Port Audit
+
+Installed network tools from Procursus:
+
+```bash
+sudo apt install nmap tcpdump netcat curl lsof
+```
+
+`iperf3` isn't packaged in any of my repos, so I used `speedtest-cli` for internet speed instead (about 200–250 Mbps down / 70–90 Mbps up over the iPad's Wi-Fi 5 card).
+
+### What's listening?
+
+```bash
+nmap -p- localhost                     # all 65,535 TCP ports
+sudo lsof -nP -iTCP -sTCP:LISTEN       # which process owns each port
+```
+
+`nmap` shows which ports are open. `lsof` shows **who owns them** and **where they listen**: `*` means reachable from the network, `127.0.0.1` means local only.
+
+| Port | Owner | Scope | What it is |
+|---|---|---|---|
+| 22, 2222 | launchd → sshd | Network | My SSH server (Procursus OpenSSH listens on both) |
+| 62078 | lockdownd | Network | Apple pairing/sync, paired devices only |
+| 49454 | remotepairingd | Network | Xcode wireless pairing (Developer Mode) |
+| 50280, 50292 | rapportd | Network | Apple Continuity (Handoff, AirDrop discovery) |
+| 54610 | siriactionsd | Network | Siri / Shortcuts |
+| 1080, 1083 | PurpleReverseProxy | Local only | Apple developer networking proxy |
+| 8021 | launchd | Local only | On-demand loopback socket |
+
+Findings:
+
+- No unknown programs were listening. Everything belonged to my SSH server or a known Apple service.
+- Ports 22 and 2222 are owned by **launchd**, not sshd. sshd is **socket-activated**: launchd holds the port and starts sshd only when a connection arrives.
+- The default `nmap` scan only checks the 1,000 most common ports and missed several high ports. `-p-` found them all.
+
+### Verifying the second SSH port
+
+Hardening port 22 isn't enough if another port runs the same service. Tested 2222:
+
+```bash
+ssh -p 2222 -o PubkeyAuthentication=no ipad
+# Permission denied (publickey).
+```
+
+Both SSH ports are key-only.
+
+## 10. Process Management
+
+```bash
+sudo htop                              # M = sort by memory, P = sort by CPU, F4 = filter
+ps -axo pid=,comm= | grep /var/containers/Bundle/Application   # App Store apps
+kill <PID>                             # SIGTERM (polite)
+killall YouTube
+sudo sbreload                          # respring SpringBoard
+```
+
+Findings:
+
+- With YouTube playing, the load average was above 2 on a 2-core CPU. Most of the CPU went to **backboardd** (display rendering) and the media services, not the app itself. Stopping playback cut CPU use about in half.
+- Closing **every** app did **not** lower memory use (998 MB → 1011 MB). iPadOS compresses suspended apps and immediately reuses freed RAM for caches. Closing apps only helps when an app is actively doing work.
+- Widgets (`.appex`) relaunched within a minute, showing that launchd and SpringBoard restart whatever the system needs.
+- A respring kept my SSH session connected, since sshd runs independently of SpringBoard. It briefly pushed the load average to about 72 as dozens of services relaunched at once and waited on storage, then it settled back down.
+
+## 11. Repository Signing Audit
+
+I tested several popular repos from well-known developers before adding them:
+
+```bash
+# Is there a signature file?
+curl -s -o /dev/null -w "%{http_code}\n" https://<repo>/InRelease
+curl -s -o /dev/null -w "%{http_code}\n" https://<repo>/Release.gpg
+
+# Is it a real signature, or a server that returns 200 for anything?
+curl -s https://<repo>/Release.gpg | head -2
+
+# Does the signed Release file actually cover the package list?
+curl -s https://<repo>/Release | grep -E "^(MD5Sum|SHA1|SHA256|SHA512):"
+```
+
+| Repo | Signed | Package checksums | Result |
+|---|---|---|---|
+| Procursus | Yes | SHA256+ | Kept |
+| Havoc | Yes | SHA256 | Kept |
+| Chariz | Yes | SHA512 | Kept |
+| Twickd | Broken `InRelease` (apt: `NOSPLIT`) | None | Removed |
+| opa334, PoomSmart, Frida | No | n/a | Removed |
+| BigBoss | Didn't connect over HTTPS | n/a | Skipped |
+
+Findings:
+
+- apt refused every unsigned repo. Sileo would have added them without warning, because it's less strict than apt.
+- Twickd has a real `Release.gpg`, but its `Release` file contains **no package checksums**. The signature only proves who wrote a few lines of labels. It doesn't protect the packages themselves.
+- A signature is only as useful as what it covers. Chariz and Havoc sign Release files that list SHA-256/SHA-512 hashes of their package indexes, so tampering would be detected.
+
+New repos go in their own file (`sources.list.d/<name>.sources`) so they're easy to remove without touching the main list.
+
+## 12. Home Network Audit
+
+### Device discovery
+
+```bash
+sudo nmap -sn --system-dns <subnet>/24
+curl -s https://api.macvendors.com/<OUI>
+```
+
+Found 5 devices: router, printer, Mac mini, the iPad, and one "Unknown". A MAC vendor lookup identified the unknown device as **Amazon**. The Mac and iPad both showed "Unknown" vendors because Apple uses **private (randomized) Wi-Fi addresses**. The second hex digit of the first byte (2, 6, A, or E) marks a locally administered address.
+
+### Packet capture
+
+```bash
+sudo tcpdump -n -i en0 -c 20 not port 22
+```
+
+- `not port 22` keeps my own SSH session from filling the capture.
+- `-n` stops tcpdump from doing reverse DNS lookups, which otherwise show up as extra traffic in the capture.
+- The capture showed mDNS (`_googlecast`) and SSDP (`239.255.255.250:1900`) discovery, the Amazon device answering, then a full TCP session with it: 3-way handshake, request, response, and close in about 25 ms. A follow-up connection to port 8009 (Google Cast) suggested an app on the iPad was checking for cast targets.
+- This tcpdump build on iOS prints IPv4 addresses **byte-reversed** (for example, `10.1.168.192` instead of `192.168.1.10`). The traffic is correct, but the display isn't.
+
+### Router scan and remediation
+
+```bash
+sudo nmap -sV --system-dns <router-ip>
+```
+
+| Port | Service | Action |
+|---|---|---|
+| 53 | DNS | Normal |
+| 80 | Admin page over plain HTTP | Switch to HTTPS |
+| **1723** | **PPTP VPN server** | **Disabled** |
+| 49152 | UPnP | Reviewed |
+
+PPTP is an obsolete VPN protocol with broken encryption. I turned off the PPTP server, deleted a leftover VPN account named `admin`, confirmed remote (WAN) admin access was off, and re-scanned:
+
+```bash
+sudo nmap -sV -p 1723 --system-dns <router-ip>
+# 1723/tcp closed pptp
+```
+
+The router's firmware was already the latest available, but the model is near the end of the manufacturer's support window, so it's planned for replacement.
+
+Note: `nmap` 7.92 (the version in Procursus) misidentified the router's UPnP service as a different brand. Always confirm a fingerprint with a second source, like the MAC vendor.
+
 ---
 
 ## Lessons Learned
@@ -246,6 +388,9 @@ Password logins are blocked, and only my key can log in.
 3. **Read the full output.** The ElleKit install and the `shell-cmds` downgrade were both easy to miss.
 4. **Always keep a backup and a way back in.** I backed up config files before editing and kept NewTerm on the device as an out-of-band console.
 5. **These skills transfer directly** to managing Linux servers: SSH, APT, sources files, hashes, and hardening work the same way.
+6. **Check every door, not just the front one.** SSH listened on two ports, and both needed testing.
+7. **Signed isn't the same as protected.** A signature only covers what's in the signed file. Check that it includes package checksums.
+8. **Close the loop.** Scan, find, fix, then scan again to prove the fix worked.
 
 ---
 

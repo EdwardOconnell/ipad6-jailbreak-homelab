@@ -18,7 +18,7 @@ Turning an old iPad (6th generation, 2018) into a small Unix home lab: remote ac
 | OS | iPadOS 17.7.11 (21H461), Darwin 23.6.0 / XNU 10063 |
 | Jailbreak | Dopamine (rootless, semi-untethered) |
 | Package manager | APT / dpkg with Procursus bootstrap (`iphoneos-arm64`) |
-| Admin machine | Mac mini running macOS with Xcode |
+| Admin machine | Mac mini (M4) running macOS 27.2.1 (26B131) with Xcode 27.2 (27B52) |
 | Connection | SSH over local Wi-Fi |
 
 ## Skills Practiced

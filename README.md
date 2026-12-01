@@ -4,7 +4,7 @@
 
 # iPad 6 Jailbreak Home Lab
 
-Turning an old iPad (6th generation, 2018) into a small Unix home lab: remote access over SSH, package management with APT, software supply chain checks, SSH hardening, port auditing, and a home network security audit.
+Turning an old iPad (6th generation, 2018, model A1893 / iPad7,5) into a small Unix home lab: remote access over SSH, package management with APT, software supply chain checks, SSH hardening, port auditing, and a home network security audit.
 
 > **Disclaimer:** This was done on my own personal device for learning purposes. Jailbreaking weakens a device's security model, so this iPad is used as a lab device only and is not signed into banking or other sensitive accounts.
 

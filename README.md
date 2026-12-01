@@ -35,6 +35,7 @@ Turning an old iPad (6th generation, 2018, model A1893 / iPad7,5) into a small U
 - APT repository signature and checksum auditing
 - Network discovery and packet analysis (`nmap`, `tcpdump`, MAC vendor lookup)
 - Vulnerability remediation (scan → find → fix → verify)
+- Device management from macOS with `xcrun devicectl`
 
 ---
 
@@ -378,6 +379,36 @@ sudo nmap -sV -p 1723 --system-dns <router-ip>
 The router's firmware was already the latest available, but the model is near the end of the manufacturer's support window, so it's planned for replacement.
 
 Note: `nmap` 7.92 (the version in Procursus) misidentified the router's UPnP service as a different brand. Always confirm a fingerprint with a second source, like the MAC vendor.
+
+## 13. Mac-Side Management with devicectl
+
+Xcode's `devicectl` manages the iPad from the Mac over USB through Apple's CoreDevice framework. It doesn't need any jailbreak tools.
+
+```bash
+xcrun devicectl list devices
+IPAD=<UDID>
+xcrun devicectl device info details   --device $IPAD
+xcrun devicectl device info processes --device $IPAD
+xcrun devicectl device info apps      --device $IPAD --include-all-apps
+```
+
+`info apps` only lists developer (sideloaded) apps by default, which on this iPad was just Dopamine. `--include-all-apps` shows everything.
+
+Findings:
+
+- **Leftover SSH sessions.** The process list showed four `sshd` + `zsh` pairs and an `htop` still running from earlier. Closed Terminal tabs had left sessions open on the iPad. Planned fix: add `ClientAliveInterval 300` and `ClientAliveCountMax 2` to `sshd_config` so dead sessions close on their own.
+- **Matching process names to apps.** Some executable names don't match the app's name. Cross-referencing the process list with bundle IDs from `info apps` identified them:
+
+| Process | App |
+|---|---|
+| `MDRPlugin` | Sony Sound Connect (`jp.co.sony.songpal.mdr`) |
+| `maps` | Google Maps |
+| `Job Search` | Indeed Jobs |
+
+- **Apps relaunch on their own.** After a respring, YouTube and several other apps were running again without being opened, from Background App Refresh. This matched the cast-discovery traffic seen in `tcpdump`.
+- **Device identifiers stay private.** `info details` shows the serial number, UDID, and ECID, which are unique to this device. They're replaced with placeholders throughout this write-up.
+
+Avoid `devicectl device reboot` on this setup: rebooting turns off the semi-untethered jailbreak until it's re-run from the Dopamine app.
 
 ---
 

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/EdwardOconnell/EdwardOconnell/main/assets/eds-logo.png" alt="ED logo" width="180">
+</p>
+
 # iPad 6 Jailbreak Home Lab
 
 Turning an old iPad (6th generation, 2018) into a small Unix home lab: remote access over SSH, package management with APT, software supply chain checks, and SSH hardening.
@@ -237,3 +241,9 @@ Password logins are blocked, and only my key can log in.
 3. **Read the full output.** The ElleKit install and the `shell-cmds` downgrade were both easy to miss.
 4. **Always keep a backup and a way back in.** I backed up config files before editing and kept NewTerm on the device as an out-of-band console.
 5. **These skills transfer directly** to managing Linux servers: SSH, APT, sources files, hashes, and hardening work the same way.
+
+---
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/EdwardOconnell/EdwardOconnell/main/assets/footer-logo.png" alt="ED footer logo" width="120">
+</p>
